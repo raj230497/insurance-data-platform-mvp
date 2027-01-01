@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: stg_customers
+    description: "Standardised customer records"
+    columns:
+      - name: customer_id
+        description: "Unique customer identifier"
+        tests:
+          - unique
+          - not_null
+      - name: age
+        tests:
+          - not_null
+      - name: gender
+        tests:
+          - accepted_values:
+              values: ['M', 'F', 'Non-binary']
+      - name: credit_score_band
+        tests:
+          - accepted_values:
+              values: ['Poor', 'Fair', 'Good', 'Excellent']
+
+  - name: stg_policies
+    description: "Standardised policy records"
+    columns:
+      - name: policy_id
+        description: "Unique policy identifier"
+        tests:
+          - unique
+          - not_null
+      - name: customer_id
+        tests:
+          - not_null
+      - name: annual_premium_gbp
+        tests:
+          - not_null
+      - name: product_type
+        tests:
+          - accepted_values:
+              values: ['HOME', 'MOTOR', 'LIFE', 'TRAVEL', 'HEALTH']
+
+  - name: stg_claims
+    description: "Standardised claims records"
+    columns:
+      - name: claim_id
+        description: "Unique claim identifier"
+        tests:
+          - unique
+          - not_null
+      - name: policy_id
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_policies')
+              field: policy_id

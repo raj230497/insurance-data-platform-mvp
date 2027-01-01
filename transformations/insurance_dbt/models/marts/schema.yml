@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: mart_customer_ltv
+    description: "Customer lifetime value with segmentation"
+    columns:
+      - name: customer_id
+        description: "Unique customer identifier"
+        tests:
+          - unique
+          - not_null
+      - name: customer_ltv_gbp
+        description: "Total premiums minus total settled claims"
+        tests:
+          - not_null
+      - name: ltv_segment
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['High Value', 'Mid Value', 'Low Value', 'Unprofitable']
+
+  - name: mart_retention
+    description: "Monthly cohort retention rates"
+    columns:
+      - name: cohort_month
+        tests:
+          - unique
+          - not_null
+      - name: cohort_size
+        tests:
+          - not_null
+      - name: retention_rate_yr1
+        tests:
+          - not_null

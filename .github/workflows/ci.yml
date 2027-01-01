@@ -1,0 +1,197 @@
+name: Insurance Platform CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Least privilege by default. Jobs that mint an OIDC token for Workload
+# Identity Federation raise `id-token: write` themselves.
+permissions:
+  contents: read
+
+# Never let two deploys to main race each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BQ_DATASET_RAW: insurance_raw
+  BQ_DATASET_STAGING: insurance_staging
+  BQ_DATASET_MARTS: insurance_marts
+  # Cap any single BigQuery job so a runaway query cannot burn the budget.
+  BQ_MAX_BYTES_BILLED: "100000000000" # 100 GB
+
+jobs:
+  # Job 1: Lint & Syntax Check
+  lint:
+    name: Lint Python Code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install flake8==7.5.0
+
+      - name: Lint with flake8
+        run: flake8 ingestion/ orchestration/
+
+  # Job 2: dbt Compile (pull requests, read only)
+  # Pull requests MUST NOT materialize into the production datasets. `dbt
+  # compile` still connects to BigQuery and validates every model, ref, source
+  # and macro, but writes nothing. For full `dbt run`/`dbt test` coverage on a
+  # PR, point CI at a dedicated GCP project. See README, "Isolating CI".
+  dbt-ci:
+    name: dbt Compile (no writes)
+    runs-on: ubuntu-latest
+    needs: lint
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Preferred: keyless auth via Workload Identity Federation. Becomes
+      # active as soon as the GCP_WIF_PROVIDER and GCP_SERVICE_ACCOUNT repo
+      # variables are set, so no long-lived key is stored in GitHub at all.
+      - name: Authenticate to GCP (Workload Identity Federation)
+        if: vars.GCP_WIF_PROVIDER != ''
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      # Fallback: long-lived service-account JSON key. Delete this step once
+      # Workload Identity Federation is configured.
+      - name: Authenticate to GCP (service-account key, legacy)
+        if: vars.GCP_WIF_PROVIDER == ''
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      # The secret is read from the environment, never interpolated into the
+      # script body, so its contents can never be parsed as shell.
+      - name: Write dbt profiles
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          mkdir -p ~/.dbt
+          cat > ~/.dbt/profiles.yml << EOF
+          insurance_dbt:
+            target: dev
+            outputs:
+              dev:
+                type: bigquery
+                # Application Default Credentials, exported by the auth step
+                # above. Works identically for Workload Identity Federation
+                # and for a service-account key file.
+                method: oauth
+                project: "${GCP_PROJECT_ID}"
+                dataset: insurance_staging
+                location: europe-west2
+                threads: 4
+                job_execution_timeout_seconds: 300
+                maximum_bytes_billed: ${BQ_MAX_BYTES_BILLED}
+          EOF
+
+      - name: dbt compile
+        working-directory: transformations/insurance_dbt
+        run: dbt compile
+
+  # Job 3: Deploy to Production
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: lint
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Authenticate to GCP (Workload Identity Federation)
+        if: vars.GCP_WIF_PROVIDER != ''
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Authenticate to GCP (service-account key, legacy)
+        if: vars.GCP_WIF_PROVIDER == ''
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      # Populate the raw landing zone. The dbt staging models read from
+      # insurance_raw, so those source tables must exist before dbt runs.
+      # Synthetic data only, loaded with WRITE_TRUNCATE.
+      - name: Generate and load raw data
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: python ingestion/generate_data.py
+
+      - name: Write dbt profiles
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          mkdir -p ~/.dbt
+          cat > ~/.dbt/profiles.yml << EOF
+          insurance_dbt:
+            target: dev
+            outputs:
+              dev:
+                type: bigquery
+                method: oauth
+                project: "${GCP_PROJECT_ID}"
+                dataset: insurance_staging
+                location: europe-west2
+                threads: 4
+                job_execution_timeout_seconds: 300
+                maximum_bytes_billed: ${BQ_MAX_BYTES_BILLED}
+          EOF
+
+      - name: Run full dbt pipeline
+        working-directory: transformations/insurance_dbt
+        run: |
+          dbt run --select staging
+          dbt test --select staging
+          dbt run --select intermediate+ marts
+          dbt test --select marts
+
+      - name: Pipeline deployed successfully
+        run: echo "Production pipeline deployed successfully"

@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is committed here
+# because it holds no secrets, only the project id and region.
+project_id = "insurance-analytics-mvp"
+region     = "europe-west2"
+
+# Leave this unset to use Application Default Credentials (recommended):
+#   export GOOGLE_APPLICATION_CREDENTIALS=./credentials.json
+# or
+#   gcloud auth application-default login
+#
+# Only set it if you must point Terraform at a specific key file. Never commit
+# a tfvars file containing a real path, and never commit the key itself.
+# credentials_file = "./credentials.json"
+
+# Set true ONLY for a deliberate teardown. It lets `terraform destroy` delete
+# datasets that still contain tables.
+# allow_destructive_dataset_deletes = true

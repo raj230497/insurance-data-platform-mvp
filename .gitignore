@@ -1,0 +1,70 @@
+# Secrets: never commit
+# Service-account keys and anything key-shaped, at any depth.
+credentials.json
+*credentials*.json
+*-sa.json
+*_sa.json
+*service-account*.json
+*serviceaccount*.json
+*key.json
+*-key.json
+*_key.json
+*.pem
+*.p12
+*.pfx
+*.key
+id_rsa*
+id_ed25519*
+
+# Environment files
+.env
+.env.*
+!.env.example
+*.envrc
+
+# dbt connection profiles (hold warehouse credentials)
+profiles.yml
+.dbt/
+
+# Cloud CLI credential caches
+.gcloud/
+application_default_credentials.json
+gha-creds-*.json
+
+# Python environments
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Logs (a very common place for credentials to leak)
+logs/
+*.log
+
+# dbt build artifacts
+target/
+dbt_packages/
+
+# Terraform local/generated files
+**/.terraform/*
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# terraform.tfvars is committed deliberately: it holds only project id and
+# region. If you ever put a credential path or secret in it, uncomment this:
+# terraform.tfvars

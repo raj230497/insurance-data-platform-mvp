@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: insurance_raw
+    database: insurance-analytics-mvp
+    schema: insurance_raw
+    tables:
+      - name: policies
+        description: "Raw policy records from ingestion pipeline"
+      - name: claims
+        description: "Raw claims records"
+      - name: customers
+        description: "Raw customer records"

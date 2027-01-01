@@ -1,0 +1,29 @@
+# Local guard rail: blocks a commit that contains credential-shaped content.
+# This is a backstop, not a replacement for GitHub's push protection.
+#
+# Install once:
+#   pip install pre-commit
+#   pre-commit install
+#
+# Scan the whole history at any time:
+#   pre-commit run gitleaks --all-files
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # Refuses any private key blob outright.
+      - id: detect-private-key
+      # Blocks accidental commits of very large files (e.g. a data dump).
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]
+      - id: check-yaml
+        # dbt/Jinja templating is not valid plain YAML.
+        exclude: ^transformations/.*/(models|macros|snapshots)/.*$
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
